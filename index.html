@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HKEX TA Dashboard · 港股技术面仪表盘</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">HKEX</span>
+    <div>
+      <h1>港股技术面仪表盘</h1>
+      <p>NW 双极包络 · TD Sequential · Fisher Transform · BOLL · RSI · MACD</p>
+    </div>
+  </div>
+  <div class="meta" id="buildMeta">加载中…</div>
+</header>
+
+<section class="controls">
+  <label>周期
+    <select id="periodSel">
+      <option value="1y">1 年</option>
+      <option value="2y" selected>2 年</option>
+      <option value="5y">5 年</option>
+      <option value="max">全部</option>
+    </select>
+  </label>
+  <label>板块
+    <select id="sectorSel"><option value="ALL">全部板块</option></select>
+  </label>
+  <label class="grow">筛选
+    <select id="filterSel">
+      <option value="all">全部股票</option>
+      <option value="actionable" selected>可操作（|Score| ≥ 2）</option>
+      <option value="nw">NW 日线突破周线包络</option>
+      <option value="td">TD Setup 8/9 或 CD 12/13</option>
+      <option value="ft_os">FT 超卖（日 &amp; 周 &lt; 25）</option>
+      <option value="ft_ob">FT 超买（日 &amp; 周 &gt; 75）</option>
+      <option value="rsi">RSI 超卖 &lt;30 / 超买 &gt;70</option>
+    </select>
+  </label>
+  <label>图表周期
+    <select id="styleSel">
+      <option value="candle" selected="selected">蜡烛</option>
+      <option value="ohlc">OHLC 美国线</option>
+      <option value="line">收盘线</option>
+    </select>
+  </label>
+  <label>持有期
+    <select id="horizonSel">
+      <option value="5">5 日</option>
+      <option value="10" selected>10 日</option>
+      <option value="20">20 日</option>
+    </select>
+  </label>
+</section>
+
+<nav class="tabs" id="sectorTabs" aria-label="板块分组"></nav>
+
+<main>
+  <div class="tablewrap">
+    <table id="screenerTable">
+      <thead>
+        <tr>
+          <th data-key="Sector">板块</th>
+          <th data-key="Ticker">代码</th>
+          <th data-key="Close" class="num">收盘</th>
+          <th data-key="1D %" class="num">1D %</th>
+          <th data-key="Score" class="num">Score</th>
+          <th data-key="NW Signal">NW</th>
+          <th data-key="TD Setup" class="num">TD Setup</th>
+          <th data-key="TD CD" class="num">TD CD</th>
+          <th data-key="TDST Sup %" class="num">TDST 撑 %</th>
+          <th data-key="TDST Res %" class="num">TDST 压 %</th>
+          <th data-key="FT Daily" class="num">FT 日</th>
+          <th data-key="FT_D">趋势</th>
+          <th data-key="FT Weekly" class="num">FT 周</th>
+          <th data-key="FT_W">趋势</th>
+          <th data-key="RSI" class="num">RSI</th>
+          <th data-key="MACD Hist" class="num">MACD 柱</th>
+        </tr>
+      </thead>
+      <tbody id="screenerBody"></tbody>
+    </table>
+    <p class="hint" id="tableHint">点击任意一行查看该股技术仪表盘。</p>
+  </div>
+
+  <section class="detail" id="detail" hidden>
+    <div class="detailhead">
+      <h2 id="detailTitle">—</h2>
+      <div class="toggles">
+        <label><input type="checkbox" id="cbBoll" checked> BOLL</label>
+        <label><input type="checkbox" id="cbNw" checked> NW 振荡</label>
+        <label><input type="checkbox" id="cbFt" checked> FT</label>
+        <label><input type="checkbox" id="cbRsi" checked> RSI</label>
+        <label><input type="checkbox" id="cbMacd"> MACD</label>
+      </div>
+    </div>
+    <div class="chartbox"><canvas id="chart"></canvas></div>
+    <div class="statswrap">
+      <h3>历史信号统计（<span id="hznLabel">10</span> 日远期收益）</h3>
+      <table id="statsTable">
+        <thead>
+          <tr>
+            <th>信号</th><th>方向</th><th class="num">出现次数</th>
+            <th class="num">胜率 %</th><th class="num">中位数 %</th><th class="num">均值 %</th>
+          </tr>
+        </thead>
+        <tbody id="statsBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span id="footMeta"></span>
+  <span>数据：yfinance 港股日线 · 仅供技术研究，不构成投资建议。</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
