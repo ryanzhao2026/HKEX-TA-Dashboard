@@ -409,10 +409,6 @@ function drawChart() {
     line(c.boll_lower, 'rgba(56,189,248,0.75)', 0.9, [4, 3]);
   }
 
-  // TDST levels
-  line(c.tdst_sup, 'rgba(74,222,128,0.6)', 1, [3, 3]);
-  line(c.tdst_res, 'rgba(251,113,133,0.6)', 1, [3, 3]);
-
   // TD labels
   ctx.font = 'bold 10px ui-monospace, monospace';
   ctx.textAlign = 'center';
