@@ -15,7 +15,7 @@ import pandas as pd
 import yfinance as yf
 
 from config import DEFAULT_PARAMS, SIGNAL_RULES
-from indicators import apply_daily_indicators, apply_weekly_indicators
+from indicators import apply_daily_indicators, apply_weekly_indicators, dpc_project
 
 CHUNK_SIZE = 25
 MAX_RETRIES = 3
@@ -243,10 +243,17 @@ def _num(x, nd=4):
     return round(v, nd)
 
 
-def build_chart_payload(df, ticker, bars=200, horizons=(5, 10, 20)):
+def build_chart_payload(df, ticker, bars=200, horizons=(5, 10, 20), proj_len=30):
     """Serialises one ticker's OHLC + indicator series for the static canvas chart."""
     tail = df.tail(bars)
     dates = [d.strftime('%Y-%m-%d') for d in tail.index]
+
+    # Donchian Predictive Channel forecast, anchored on the very last bar.
+    last = df.iloc[-1]
+    p_up, p_mid, p_lo = dpc_project(
+        last['DPC_Upper'], last['DPC_Mid'], last['DPC_Lower'],
+        proj_len, last['DPC_MidSlope'], last['DPC_RngSlope'],
+    )
 
     candle = []
     for o, h, l, c in zip(tail['Open'], tail['High'], tail['Low'], tail['Close']):
@@ -267,9 +274,18 @@ def build_chart_payload(df, ticker, bars=200, horizons=(5, 10, 20)):
         'nw_wk_y': [_num(v, 3) for v in tail['NW_wk_y']],
         'nw_wk_upper': [_num(v, 3) for v in tail['NW_wk_upper']],
         'nw_wk_lower': [_num(v, 3) for v in tail['NW_wk_lower']],
-        'boll_upper': [_num(v, 3) for v in tail['BOLL_Upper']],
-        'boll_mid': [_num(v, 3) for v in tail['BOLL_Mid']],
-        'boll_lower': [_num(v, 3) for v in tail['BOLL_Lower']],
+        'dpc_upper': [_num(v, 3) for v in tail['DPC_Upper']],
+        'dpc_mid': [_num(v, 3) for v in tail['DPC_Mid']],
+        'dpc_lower': [_num(v, 3) for v in tail['DPC_Lower']],
+        'dpc_bull': [int(v) for v in tail['DPC_Bull']],
+        'dpc_bear': [int(v) for v in tail['DPC_Bear']],
+        'dpc_mid_slope': [_num(v, 5) for v in tail['DPC_MidSlope']],
+        'dpc_proj_bars': proj_len,
+        'dpc_proj': {
+            'upper': [_num(v, 3) for v in p_up],
+            'mid': [_num(v, 3) for v in p_mid],
+            'lower': [_num(v, 3) for v in p_lo],
+        },
         'tdst_sup': [_num(v, 3) for v in tail['TDST_Support']],
         'tdst_res': [_num(v, 3) for v in tail['TDST_Resistance']],
         'setup': [int(v) for v in tail['Setup_Label']],

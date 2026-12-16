@@ -239,7 +239,7 @@ function renderStats() {
 
 /* ---------------- canvas chart ---------------- */
 const flags = () => ({
-  boll: $('cbBoll').checked,
+  dpc: $('cbDpc').checked,
   nw: $('cbNw').checked,
   ft: $('cbFt').checked,
   rsi: $('cbRsi').checked,
@@ -283,7 +283,13 @@ function drawChart() {
   const n = c.dates.length;
   if (!n) return;
 
-  const bw = plotW / n;
+  // Donchian Predictive Channel projects `pLen` bars beyond the last real bar.
+  const proj = (f.dpc && c.dpc_proj && c.dpc_proj.upper && c.dpc_proj.upper.length)
+    ? c.dpc_proj : null;
+  const pLen = proj ? proj.upper.length - 1 : 0;
+  const total = n + pLen;
+
+  const bw = plotW / total;
   const xOf = (i) => padL + i * bw + bw / 2;
   const translate = (i) => xOf(i);
 
@@ -299,7 +305,8 @@ function drawChart() {
   // price range
   let lo = Infinity, hi = -Infinity;
   const feed = [c.nw_dy_upper, c.nw_dy_lower, c.nw_wk_upper, c.nw_wk_lower,
-                f.boll ? c.boll_upper : null, f.boll ? c.boll_lower : null,
+                f.dpc ? c.dpc_upper : null, f.dpc ? c.dpc_lower : null,
+                f.dpc && proj ? proj.upper : null, f.dpc && proj ? proj.lower : null,
                 c.close.map((v, i) => c.ohlc[i] ? c.ohlc[i][1] : v),
                 c.close.map((v, i) => c.ohlc[i] ? c.ohlc[i][2] : v)];
   for (const arr of feed) {
@@ -341,12 +348,12 @@ function drawChart() {
 
   // date ticks
   ctx.textAlign = 'center';
-  const step = Math.max(1, Math.floor(n / 8));
+  const step = Math.max(1, Math.floor(total / 8));
   for (let i = 0; i < n; i += step) {
     ctx.fillText(c.dates[i].slice(2), xOf(i), cssH - 12);
   }
 
-  const line = (arr, color, width = 1, dash = null, mapper = py) => {
+  const line = (arr, color, width = 1, dash = null, mapper = py, xShift = 0) => {
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
@@ -357,8 +364,9 @@ function drawChart() {
       const v = arr[i];
       const y = mapper(v);
       if (y === null) { started = false; continue; }
-      if (!started) { ctx.moveTo(xOf(i), y); started = true; }
-      else ctx.lineTo(xOf(i), y);
+      const x = xOf(i + xShift);
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
     }
     ctx.stroke();
     ctx.restore();
@@ -403,10 +411,50 @@ function drawChart() {
   line(c.nw_dy_lower, '#26a69a', 0.9);
   line(c.nw_dy_y, '#f59e0b', 0.9, [2, 3]);
 
-  if (f.boll) {
-    line(c.boll_upper, 'rgba(56,189,248,0.75)', 0.9, [4, 3]);
-    line(c.boll_mid, 'rgba(56,189,248,0.5)', 0.8, [1, 3]);
-    line(c.boll_lower, 'rgba(56,189,248,0.75)', 0.9, [4, 3]);
+  // Donchian Predictive Channel: bands up to the last bar, then the forecast cone
+  if (f.dpc && c.dpc_upper) {
+    const mSlope = c.dpc_mid_slope ? (c.dpc_mid_slope[n - 1] ?? 0) : 0;
+    const midCol = mSlope >= 0 ? 'rgba(163,230,53,0.85)' : 'rgba(248,113,113,0.85)';
+
+    line(c.dpc_upper, 'rgba(56,189,248,0.7)', 1, [4, 3]);
+    line(c.dpc_mid, midCol, 1, [1, 3]);
+    line(c.dpc_lower, 'rgba(56,189,248,0.7)', 1, [4, 3]);
+
+    if (proj) {
+      // the projected polyline starts on the last real bar (index n - 1)
+      line(proj.upper, '#22c55e', 1.6, [6, 4], py, n - 1);
+      line(proj.mid, mSlope >= 0 ? '#a3e635' : '#f87171', 1.3, [3, 3], py, n - 1);
+      line(proj.lower, '#ef4444', 1.6, [6, 4], py, n - 1);
+
+      // divider between history and forecast
+      const xd = xOf(n - 1) + bw / 2;
+      ctx.save();
+      ctx.strokeStyle = '#2c3444';
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(xd, layout.price.top);
+      ctx.lineTo(xd, layout.price.bottom);
+      ctx.stroke();
+      ctx.restore();
+
+      // projected channel extremes at the end of the cone
+      const endX = xOf(total - 1);
+      const upEnd = proj.upper[proj.upper.length - 1];
+      const dnEnd = proj.lower[proj.lower.length - 1];
+      ctx.font = 'bold 10px ui-monospace, monospace';
+      if (upEnd !== null && Number.isFinite(upEnd)) {
+        ctx.fillStyle = '#22c55e';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(upEnd.toFixed(upEnd >= 1000 ? 0 : 2), endX, py(upEnd) - 2);
+      }
+      if (dnEnd !== null && Number.isFinite(dnEnd)) {
+        ctx.fillStyle = '#ef4444';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
+        ctx.fillText(dnEnd.toFixed(dnEnd >= 1000 ? 0 : 2), endX, py(dnEnd) + 2);
+      }
+    }
   }
 
   // TD labels
@@ -543,7 +591,7 @@ function bind() {
   $('styleSel').addEventListener('change', (e) => { state.style = e.target.value; drawChart(); });
   $('horizonSel').addEventListener('change', (e) => { state.horizon = e.target.value; renderStats(); });
 
-  ['cbBoll', 'cbNw', 'cbFt', 'cbRsi', 'cbMacd'].forEach(id =>
+  ['cbDpc', 'cbNw', 'cbFt', 'cbRsi', 'cbMacd'].forEach(id =>
     $(id).addEventListener('change', () => { if (state.chart) drawChart(); }));
 
   document.querySelectorAll('#screenerTable thead th').forEach(th => {

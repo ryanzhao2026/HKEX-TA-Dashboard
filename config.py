@@ -62,8 +62,12 @@ DEFAULT_PARAMS = {
     'ft_window': 8,
     'ft_lr_window': 5,
     'ft_alpha': 0.5,
-    'boll_window': 20,
-    'boll_std': 2.0,
+    # Donchian Predictive Channel (Zeiierman) - replaces the former BOLL bands
+    'dpc_length': 20,       # Donchian lookback / cooldown
+    'dpc_proj': 30,         # bars projected into the future
+    'dpc_ma_type': 'SMA',   # SMA / EMA / WMA / HMA
+    'dpc_ma_len': 100,      # signal filter MA length
+    'dpc_filter': True,     # require close above/below the MA
     'rsi_window': 14,
     'macd_fast': 12,
     'macd_slow': 26,
@@ -122,12 +126,12 @@ SIGNAL_RULES = [
         'mask': lambda d: (d['MACD'] > d['MACD_Signal']) & (d['MACD'].shift(1) <= d['MACD_Signal'].shift(1)),
     },
     {
-        'id': 'buy_boll',
-        'name': 'Buy: Close Below BOLL Lower',
+        'id': 'buy_dpc',
+        'name': 'Buy: DPC Bullish Signal',
         'side': 'BUY',
         'weight': 1,
         'dedupe': True,
-        'mask': lambda d: d['Close'] < d['BOLL_Lower'],
+        'mask': lambda d: d['DPC_Bull'] == 1,
     },
     {
         'id': 'sell_td9_ft',
@@ -178,11 +182,11 @@ SIGNAL_RULES = [
         'mask': lambda d: (d['MACD'] < d['MACD_Signal']) & (d['MACD'].shift(1) >= d['MACD_Signal'].shift(1)),
     },
     {
-        'id': 'sell_boll',
-        'name': 'Sell: Close Above BOLL Upper',
+        'id': 'sell_dpc',
+        'name': 'Sell: DPC Bearish Signal',
         'side': 'SELL',
         'weight': 1,
         'dedupe': True,
-        'mask': lambda d: d['Close'] > d['BOLL_Upper'],
+        'mask': lambda d: d['DPC_Bear'] == 1,
     },
 ]
