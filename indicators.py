@@ -126,13 +126,138 @@ def add_ft(df, window=8, lr_window=5, alpha=0.5, col_name='FT_Daily'):
     return df
 
 
-def add_boll(df, window=20, num_std=2.0):
-    mid = df['Close'].rolling(window=window).mean()
-    std = df['Close'].rolling(window=window).std()
-    df['BOLL_Mid'] = mid
-    df['BOLL_Upper'] = mid + num_std * std
-    df['BOLL_Lower'] = mid - num_std * std
+# ---------------------------------------------------------------------------
+# Donchian Predictive Channel (port of Zeiierman's Pine v6 indicator)
+#
+#   hi = highest(high, len), lo = lowest(low, len), mid = (hi + lo) / 2
+#   midSlope = linreg(mid, len, 0) - linreg(mid, len, 1)   -> OLS slope per bar
+#   rngSlope = linreg(hi - lo, len, 0) - linreg(hi - lo, len, 1)
+#
+# Signals: a failed breakout (high crosses back inside the upper band while the
+# close is still above the mid for the bearish one, mirrored for the bullish
+# one), optionally filtered by a moving average, with a `len` bar cooldown.
+# The forward projection is generated once at the last bar from the two slopes.
+# ---------------------------------------------------------------------------
+
+def _wma(src, length):
+    w = np.arange(1, length + 1, dtype=float)
+    return src.rolling(length).apply(lambda x: float(np.dot(x, w) / w.sum()), raw=True)
+
+
+def _dpc_ma(src, length, kind='SMA'):
+    kind = str(kind).upper()
+    length = max(1, int(length))
+    if kind == 'EMA':
+        return src.ewm(span=length, adjust=False).mean()
+    if kind == 'WMA':
+        return _wma(src, length)
+    if kind == 'HMA':
+        half = max(1, length // 2)
+        return _wma(2 * _wma(src, half) - _wma(src, length), max(1, int(np.sqrt(length))))
+    return src.rolling(length).mean()
+
+
+def _linreg_slope(series, length):
+    """Per-bar slope of the OLS line fitted to the last `length` points
+    (= Pine's ta.linreg(src, length, 0) - ta.linreg(src, length, 1))."""
+    if length < 2:  # a single point has no slope
+        return pd.Series(np.nan, index=series.index)
+    x = np.arange(length, dtype=float)
+    xc = x - x.mean()
+    denom = float(np.dot(xc, xc))
+    return series.rolling(length).apply(
+        lambda y: float(np.dot(xc, y - y.mean()) / denom), raw=True)
+
+
+def add_dpc(df, length=20, proj_len=30, ma_type='SMA', ma_len=100, signal_filter=True):
+    """Adds the Donchian Predictive Channel bands and its two signal flags."""
+    hi = df['High'].rolling(length).max()
+    lo = df['Low'].rolling(length).min()
+    md = (hi + lo) * 0.5
+    rng = hi - lo
+
+    mid_slope = _linreg_slope(md, length)
+    rng_slope = _linreg_slope(rng, length)
+    ma = _dpc_ma(df['Close'], ma_len, ma_type) if signal_filter else None
+
+    high = df['High'].to_numpy()
+    low = df['Low'].to_numpy()
+    close = df['Close'].to_numpy()
+    hi_a = hi.to_numpy()
+    lo_a = lo.to_numpy()
+    md_a = md.to_numpy()
+    ma_a = ma.to_numpy() if ma is not None else None
+
+    n = len(df)
+    bull = np.zeros(n, dtype=np.int8)
+    bear = np.zeros(n, dtype=np.int8)
+    last_marker = 0  # Pine: var lastMarker = 0
+
+    for i in range(1, n):
+        if np.isnan(md_a[i]) or np.isnan(hi_a[i]) or np.isnan(hi_a[i - 1]):
+            continue
+        if i - last_marker < length:
+            continue
+
+        bear_cond = high[i] < hi_a[i] and high[i - 1] >= hi_a[i - 1] and close[i] > md_a[i]
+        bull_cond = low[i] > lo_a[i] and low[i - 1] <= lo_a[i - 1] and close[i] < md_a[i]
+
+        if ma_a is not None and not np.isnan(ma_a[i]):
+            bear_cond = bear_cond and close[i] < ma_a[i]
+            bull_cond = bull_cond and close[i] > ma_a[i]
+
+        if bear_cond:
+            last_marker = i
+            bear[i] = 1
+        if bull_cond:
+            last_marker = i
+            bull[i] = 1
+
+    df['DPC_Upper'] = hi
+    df['DPC_Mid'] = md
+    df['DPC_Lower'] = lo
+    df['DPC_MidSlope'] = mid_slope
+    df['DPC_RngSlope'] = rng_slope
+    df['DPC_Bull'] = bull
+    df['DPC_Bear'] = bear
     return df
+
+
+def dpc_project(hi0, md0, lo0, steps, mid_slope, rng_slope):
+    """Forward projection of the channel (Zeiierman's f_generatePoints).
+
+    Returns (upper, mid, lower) lists of length steps + 1, index 0 == last bar.
+    """
+    if any(v is None or not np.isfinite(v) for v in (hi0, md0, lo0, mid_slope, rng_slope)):
+        return [], [], []
+
+    up, md_out, dn = [], [], []
+    cur_hi, cur_lo, cur_md = float(hi0), float(lo0), float(md0)
+    seg = max(1, int(np.floor(steps / 3)))
+
+    for b in range(steps + 1):
+        md_proj = float(md0) + mid_slope * b
+        prev_range = cur_hi - cur_lo
+        rng_proj = prev_range + rng_slope * b
+
+        if mid_slope >= 0:
+            hi_t = max(cur_hi, md_proj + rng_proj * 0.5)
+            lo_t = max(cur_lo, md_proj - rng_proj * 0.5)
+        else:
+            hi_t = min(cur_hi, md_proj + rng_proj * 0.5)
+            lo_t = min(cur_lo, md_proj - rng_proj * 0.5)
+
+        hi_proj = cur_hi if hi_t < md_proj else hi_t
+        lo_proj = cur_lo if lo_t > md_proj else lo_t
+
+        if b % seg == 0:
+            cur_hi, cur_lo, cur_md = hi_proj, lo_proj, md_proj
+
+        up.append(cur_hi)
+        md_out.append(cur_md)
+        dn.append(cur_lo)
+
+    return up, md_out, dn
 
 
 def add_rsi(df, window=14):
@@ -160,7 +285,9 @@ def apply_daily_indicators(df, params):
     df = add_td_sequential(df)
     df = add_ft(df, window=params['ft_window'], lr_window=params['ft_lr_window'],
                 alpha=params['ft_alpha'], col_name='FT_Daily')
-    df = add_boll(df, window=params['boll_window'], num_std=params['boll_std'])
+    df = add_dpc(df, length=params['dpc_length'], proj_len=params['dpc_proj'],
+                 ma_type=params['dpc_ma_type'], ma_len=params['dpc_ma_len'],
+                 signal_filter=params['dpc_filter'])
     df = add_rsi(df, window=params['rsi_window'])
     df = add_macd(df, fast=params['macd_fast'], slow=params['macd_slow'], signal=params['macd_signal'])
     return df
