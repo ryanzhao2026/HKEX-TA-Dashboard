@@ -1,7 +1,10 @@
 """Build the static site data for GitHub Pages.
 
-Downloads the universe once, scores it for every period, then writes:
-  data/summary.json            - sector metadata, rule list, screener rows per period
+只做流程编排：下载 → 遍历指标注册表打分 → 导出 JSON。所有指标细节都在
+``indicators/*.py`` 里，新增指标不需要改本文件。
+
+Writes:
+  data/summary.json             - sector metadata, rule list, screener rows per period
   data/charts/<PERIOD>/<T>.json - per-ticker OHLC + indicator series + signal stats
 
 Usage:
@@ -17,33 +20,16 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-import pandas as pd
-
-from analytics import build_chart_payload, download_universe, run_screener
-from config import DEFAULT_PARAMS, SECTOR_LABELS, SECTOR_UNIVERSE, SIGNAL_RULES
+from config import DEFAULT_PARAMS, ENABLED_INDICATORS, SECTOR_LABELS, SECTOR_UNIVERSE
+from core import registry
+from core.data import download_universe
+from core.export import _clean, build_chart_payload
+from core.scoring import run_screener
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'data'
 CHARTS = DATA / 'charts'
 BARS = 240
-
-
-def _clean(obj):
-    """Recursively replace NaN/Inf/NaT with None so json.dump emits valid JSON."""
-    if isinstance(obj, dict):
-        return {k: _clean(v) for k, v in obj.items()}
-    if isinstance(obj, (list, tuple)):
-        return [_clean(v) for v in obj]
-    if isinstance(obj, float):
-        return obj if obj == obj and obj not in (float('inf'), float('-inf')) else None
-    if obj is pd.NaT:
-        return None
-    if hasattr(obj, 'item'):  # numpy scalar -> python scalar
-        try:
-            return _clean(obj.item())
-        except Exception:  # noqa: BLE001
-            return None
-    return obj
 
 
 def main():
@@ -52,6 +38,9 @@ def main():
     ap.add_argument('--only', default='', help='comma separated tickers to limit the run')
     args = ap.parse_args()
     periods = tuple(p.strip() for p in args.periods.split(',') if p.strip())
+
+    indicators = registry.all_indicators(ENABLED_INDICATORS)
+    print('Indicators: ' + ', '.join(f'{i.id}@{i.order}' for i in indicators))
 
     universe = SECTOR_UNIVERSE
     if args.only:
@@ -93,8 +82,7 @@ def main():
         chart_dir.mkdir(parents=True, exist_ok=True)
 
         for ticker, df_merged in merged.items():
-            payload = build_chart_payload(df_merged, ticker, bars=BARS,
-                                          proj_len=int(DEFAULT_PARAMS['dpc_proj']))
+            payload = build_chart_payload(df_merged, ticker, bars=BARS, indicators=indicators)
             (chart_dir / f'{ticker}.json').write_text(
                 json.dumps(_clean(payload), separators=(',', ':')), encoding='utf-8'
             )
@@ -126,9 +114,9 @@ def main():
         'universe_size': len(all_tickers),
         'available': len(frames),
         'missing': missing,
-        'params': {k: v for k, v in DEFAULT_PARAMS.items() if k != 'period'},
-        'rules': [{'id': r['id'], 'name': r['name'], 'side': r['side'],
-                   'weight': r['weight'], 'dedupe': r['dedupe']} for r in SIGNAL_RULES],
+        'params': registry.all_params(DEFAULT_PARAMS),
+        'rules': registry.rule_rows([i.id for i in indicators]),
+        'indicators': [i.id for i in indicators],
         'by_period': summary,
     }
 
