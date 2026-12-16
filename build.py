@@ -93,7 +93,8 @@ def main():
         chart_dir.mkdir(parents=True, exist_ok=True)
 
         for ticker, df_merged in merged.items():
-            payload = build_chart_payload(df_merged, ticker, bars=BARS)
+            payload = build_chart_payload(df_merged, ticker, bars=BARS,
+                                          proj_len=int(DEFAULT_PARAMS['dpc_proj']))
             (chart_dir / f'{ticker}.json').write_text(
                 json.dumps(_clean(payload), separators=(',', ':')), encoding='utf-8'
             )
