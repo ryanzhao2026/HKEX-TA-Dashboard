@@ -1,4 +1,4 @@
-"""Universe, parameters and unified signal rules.
+"""Universe, global parameters and indicator switches.
 
 Ported verbatim from the Colab notebook so that the CI screener and any local
 run produce identical numbers.
@@ -74,119 +74,12 @@ DEFAULT_PARAMS = {
     'macd_signal': 9,
 }
 
-# Unified Signal Rules: powers both live Screener Score and Historical Signal Stats.
-# `dedupe=True` ensures historical stats count only the first bar of consecutive clusters.
-SIGNAL_RULES = [
-    {
-        'id': 'buy_td9_ft',
-        'name': 'Buy: Perfected TD 9 + FT(D/W) < 20',
-        'side': 'BUY',
-        'weight': 3,
-        'dedupe': False,
-        'mask': lambda d: (d['Perfected'] == -1) & (d['FT_Daily'] < 20) & (d['FT_Weekly'] < 20),
-    },
-    {
-        'id': 'buy_td9',
-        'name': 'Buy: TD Setup 9 (All)',
-        'side': 'BUY',
-        'weight': 2,
-        'dedupe': False,
-        'mask': lambda d: d['Setup_Label'] == -9,
-    },
-    {
-        'id': 'buy_cd13',
-        'name': 'Buy: TD Countdown 13',
-        'side': 'BUY',
-        'weight': 3,
-        'dedupe': True,
-        'mask': lambda d: d['Countdown'] == -13,
-    },
-    {
-        'id': 'buy_nw',
-        'name': 'Buy: NW Daily < Weekly Extreme',
-        'side': 'BUY',
-        'weight': 2,
-        'dedupe': True,
-        'mask': lambda d: d['NW_dy_lower'] < d['NW_wk_lower'],
-    },
-    {
-        'id': 'buy_rsi',
-        'name': 'Buy: RSI Oversold (<30)',
-        'side': 'BUY',
-        'weight': 1,
-        'dedupe': True,
-        'mask': lambda d: d['RSI'] < 30,
-    },
-    {
-        'id': 'buy_macd',
-        'name': 'Buy: MACD Bullish Cross',
-        'side': 'BUY',
-        'weight': 1,
-        'dedupe': False,
-        'mask': lambda d: (d['MACD'] > d['MACD_Signal']) & (d['MACD'].shift(1) <= d['MACD_Signal'].shift(1)),
-    },
-    {
-        'id': 'buy_dpc',
-        'name': 'Buy: DPC Bullish Signal',
-        'side': 'BUY',
-        'weight': 1,
-        'dedupe': True,
-        'mask': lambda d: d['DPC_Bull'] == 1,
-    },
-    {
-        'id': 'sell_td9_ft',
-        'name': 'Sell: Perfected TD 9 + FT(D/W) > 80',
-        'side': 'SELL',
-        'weight': 3,
-        'dedupe': False,
-        'mask': lambda d: (d['Perfected'] == 1) & (d['FT_Daily'] > 80) & (d['FT_Weekly'] > 80),
-    },
-    {
-        'id': 'sell_td9',
-        'name': 'Sell: TD Setup 9 (All)',
-        'side': 'SELL',
-        'weight': 2,
-        'dedupe': False,
-        'mask': lambda d: d['Setup_Label'] == 9,
-    },
-    {
-        'id': 'sell_cd13',
-        'name': 'Sell: TD Countdown 13',
-        'side': 'SELL',
-        'weight': 3,
-        'dedupe': True,
-        'mask': lambda d: d['Countdown'] == 13,
-    },
-    {
-        'id': 'sell_nw',
-        'name': 'Sell: NW Daily > Weekly Extreme',
-        'side': 'SELL',
-        'weight': 2,
-        'dedupe': True,
-        'mask': lambda d: d['NW_dy_upper'] > d['NW_wk_upper'],
-    },
-    {
-        'id': 'sell_rsi',
-        'name': 'Sell: RSI Overbought (>70)',
-        'side': 'SELL',
-        'weight': 1,
-        'dedupe': True,
-        'mask': lambda d: d['RSI'] > 70,
-    },
-    {
-        'id': 'sell_macd',
-        'name': 'Sell: MACD Bearish Cross',
-        'side': 'SELL',
-        'weight': 1,
-        'dedupe': False,
-        'mask': lambda d: (d['MACD'] < d['MACD_Signal']) & (d['MACD'].shift(1) >= d['MACD_Signal'].shift(1)),
-    },
-    {
-        'id': 'sell_dpc',
-        'name': 'Sell: DPC Bearish Signal',
-        'side': 'SELL',
-        'weight': 1,
-        'dedupe': True,
-        'mask': lambda d: d['DPC_Bear'] == 1,
-    },
-]
+# 启用的指标 id 列表：None = 注册表里的全部指标（默认）。
+# 想按需裁剪构建时间 / JSON 体积时才写成显式列表，例如 ['td', 'nw', 'dpc']。
+# 新增指标只要在 indicators/ 下建一个文件即可，不需要改这里。
+ENABLED_INDICATORS = None
+
+# 信号规则不再写在本文件：每条规则由它所属的指标模块（indicators/*.py）以
+# Rule(id=..., name=..., side=..., weight=..., dedupe=..., mask=...) 的形式声明，
+# 由 core.registry.rules_for() 统一展开（先全部 BUY 再全部 SELL，同侧按指标 order）。
+# 上面的 DEFAULT_PARAMS 依然是“覆盖层”：模块自带默认参数，这里同名键优先。
