@@ -14,7 +14,7 @@ GitHub Actions  ──python build.py──▶  data/*.json  ──▶  GitHub P
    yfinance 抓日线     指标 + 打分        JSON 快照        index.html + app.js 画图
 ```
 
-- 计算仍在 Python 里做，`indicators.py` / `analytics.py` 的公式与 notebook **逐行一致**；
+- 计算仍在 Python 里做，`indicators/*.py` 的公式与 notebook **逐行一致**；
 - 前端换成一个零依赖的 `<canvas>` 渲染器，替代 `plotting.py` + `dashboard.py` 的 `mplfinance` 图；
 - 选股表、板块 Tab、筛选器、指标开关、历史信号统计全部保留。
 
@@ -22,15 +22,24 @@ GitHub Actions  ──python build.py──▶  data/*.json  ──▶  GitHub P
 
 ```
 HKEX-TA-Dashboard/
-├── config.py                 # 股票池、参数、统一 SIGNAL_RULES（原文照搬）
-├── indicators.py             # NW 包络 / TD Sequential / Fisher Transform / 唐奇安预测通道 DPC / RSI / MACD
-├── analytics.py              # 批量下载 + 打分 + 历史信号统计 + JSON 序列化
-├── build.py                  # 生成 data/summary.json 与 data/charts/<周期>/<代码>.json
-├── index.html                # 页面骨架
-├── style.css                 # 暗色主题
-├── app.js                    # 选股表 / 筛选 / Canvas 图表 / 信号统计
-├── requirements.txt
-└── .github/workflows/deploy.yml
+├── config.py                 # 股票池、全局参数（DEFAULT_PARAMS 作为指标参数的覆盖层）、ENABLED_INDICATORS
+├── core/
+│   ├── registry.py           # 指标注册表：Indicator / Rule / @register / rules_for
+│   ├── data.py               # 下载、重试、清洗（唯一 import yfinance 的地方）
+│   ├── scoring.py            # 指标计算 → 周线合并 → 按规则打分 → 历史信号统计
+│   └── export.py             # 图表 payload、NaN/Inf 清洗
+├── indicators/               # 每个指标一个文件，自描述（参数 / 输出 / 规则 / UI）
+│   ├── nw_envelope.py        # NW 包络
+│   ├── td_sequential.py      # TD Sequential
+│   ├── fisher.py             # Fisher Transform
+│   ├── donchian.py           # 唐奇安预测通道 DPC
+│   ├── rsi.py
+│   └── macd.py
+├── tests/                    # pytest：每个指标 + golden 快照（改指标前先跑）
+├── build.py                  # 只做流程编排：下载 → 遍历注册表打分 → 导出 JSON
+├── index.html / style.css / app.js   # 页面与 Canvas 图表
+├── requirements.txt / requirements-dev.txt
+└── .github/workflows/{deploy.yml, ci.yml}
 ```
 
 ## 指标
@@ -45,10 +54,45 @@ HKEX-TA-Dashboard/
 | RSI | Wilder 14 |
 | MACD | 12 / 26 / 9 |
 
-## 汇总打分（SIGNAL_RULES）
+## 汇总打分（信号规则）
 
-14 条规则共用同一份 `SIGNAL_RULES`，同时驱动「当前 Score」和「历史信号统计」，避免两套逻辑漂移。
+14 条规则不再集中写在 `config.py`，而是由**各自所属的指标模块**声明（`Rule(id=..., name=...,
+side=..., weight=..., dedupe=..., mask=lambda d: ...)`），由 `core.registry.rules_for()` 统一展开：
+**先全部 BUY 再全部 SELL，同侧按指标 `order` + 声明顺序**，顺序与重构前一致（有 golden 锁定）。
+同一份规则同时驱动「当前 Score」和「历史信号统计」，避免两套逻辑漂移。
 买入记正分、卖出记负分，权重 1–3。`dedupe=True` 的规则在历史统计里只计连续信号簇的第一根。
+
+## 新增一个指标（插件式）
+
+只要在 `indicators/` 下新建一个文件，**不需要改 build.py / scoring / export / 其它指标**：
+
+```python
+# indicators/kdj.py
+from core.registry import Indicator, Rule, register
+
+@register
+class KDJ(Indicator):
+    id = "kdj"                # 同时是 payload / 前端控件的键
+    label = "KDJ"
+    order = 70                # 决定计算、打分、图表的顺序
+    timeframes = ("daily",)
+    params = {"kdj_n": 9}     # 模块默认值；config.DEFAULT_PARAMS 同名键优先
+    outputs = ({"key": "k", "col": "K", "nd": 2}, ...)   # 写进 chart payload 的序列
+    rules = (Rule(id="buy_kdj", name="Buy: KDJ 超卖金叉", side="BUY", weight=2, dedupe=True,
+                  mask=lambda d: (d["K"] > d["D"]) & (d["J"] < 20)),)
+
+    def compute(self, df, p, tf):     # tf = "daily" | "weekly"
+        df["K"], df["D"], df["J"] = ...
+        return df
+```
+
+- `indicators/__init__.py` 用 `pkgutil.iter_modules` 自动发现，下划线开头的文件不导入；
+- 规则、payload 序列、前端控件（`ui`）都从该文件派生，`rules_for()` 会做 id 唯一性 / side / weight 校验；
+- 属于周线口径的列声明 `weekly_cols` / `weekly_anchor`，会自动并入 `merge_asof` 的合并列；
+- 自定义图形走 `art(df, payload, p)`（DPC 的预测锥就是这样加的）；
+- 注意：选股表的 16 列是固定表格（`core.scoring.TABLE_COLUMNS`），依赖 `nw / td / ft / rsi / macd`
+  这些**核心指标**；`config.ENABLED_INDICATORS`（默认 `None` = 全部）主要用来裁剪可选指标；
+- `tests/test_registry.py` 里有一个「只丢一个文件」的临时插件用例，可照着写自己的测试。
 
 ## 界面
 
@@ -66,6 +110,14 @@ pip install -r requirements.txt
 python build.py                     # 生成 data/（首次约 2-4 分钟）
 python -m http.server 8000          # 必须走 HTTP，file:// 下 fetch 会被拦
 # 打开 http://localhost:8000
+```
+
+先跑测试（不联网，约 1 秒）：
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q                 # 31 passed
+UPDATE_GOLDEN=1 python -m pytest -q # 仅在有意改变指标输出时刷新 golden 基线
 ```
 
 只算几个票调参：
