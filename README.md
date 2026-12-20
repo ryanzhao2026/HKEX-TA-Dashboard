@@ -28,6 +28,7 @@ HKEX-TA-Dashboard/
 │   ├── data.py               # 下载、重试、清洗（唯一 import yfinance 的地方）
 │   ├── scoring.py            # 指标计算 → 周线合并 → 按规则打分 → 历史信号统计
 │   └── export.py             # 图表 payload、NaN/Inf 清洗
+│   └── meta.py               # data/meta.json：给前端的极简指标清单（schema 2）
 ├── indicators/               # 每个指标一个文件，自描述（参数 / 输出 / 规则 / UI）
 │   ├── nw_envelope.py        # NW 包络
 │   ├── td_sequential.py      # TD Sequential
@@ -61,6 +62,13 @@ side=..., weight=..., dedupe=..., mask=lambda d: ...)`），由 `core.registry.r
 **先全部 BUY 再全部 SELL，同侧按指标 `order` + 声明顺序**，顺序与重构前一致（有 golden 锁定）。
 同一份规则同时驱动「当前 Score」和「历史信号统计」，避免两套逻辑漂移。
 买入记正分、卖出记负分，权重 1–3。`dedupe=True` 的规则在历史统计里只计连续信号簇的第一根。
+
+## data/meta.json（极简指标清单，schema 2）
+
+`build.py` 另外写一份 `data/meta.json`：只有「有哪些指标、label、主图/子图、默认是否勾选、
+专用渲染器、筛选项」这几项，够前端将来据此自动生成控件。**当前前端还不读它**，对线上显示没有影响；
+颜色/线宽/坐标轴域等细节仍留在各指标模块的 `ui` 里，等前端真按 meta 渲染时再往
+`core/meta.py` 的 `build_meta()` 加字段并把 `META_SCHEMA` 加一。
 
 ## 新增一个指标（插件式）
 
@@ -116,7 +124,7 @@ python -m http.server 8000          # 必须走 HTTP，file:// 下 fetch 会被�
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q                 # 31 passed
+python -m pytest -q                 # 38 passed
 UPDATE_GOLDEN=1 python -m pytest -q # 仅在有意改变指标输出时刷新 golden 基线
 ```
 
