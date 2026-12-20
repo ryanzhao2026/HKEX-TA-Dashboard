@@ -30,6 +30,10 @@ def test_build_writes_summary_and_charts(monkeypatch, tmp_path, daily_ohlcv):
     }
     assert summary["by_period"]["2y"]["count"] == 2
 
+    meta = json.loads((tmp_path / "data" / "meta.json").read_text(encoding="utf-8"))
+    assert meta["schema"] == 2
+    assert [i["id"] for i in meta["indicators"]] == summary["indicators"]
+
     chart = json.loads((tmp_path / "data" / "charts" / "2y" / "TEST.HK.json").read_text(encoding="utf-8"))
     for key in ("dates", "ohlc", "close", "dpc_upper", "dpc_proj", "nw_dy_y", "rsi",
                 "macd_hist", "setup", "tdst_sup", "ft_daily", "upper_diff", "stats"):
