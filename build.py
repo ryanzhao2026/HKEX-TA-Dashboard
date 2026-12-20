@@ -5,6 +5,7 @@
 
 Writes:
   data/summary.json             - sector metadata, rule list, screener rows per period
+  data/meta.json                - minimal indicator manifest for the frontend (schema 2)
   data/charts/<PERIOD>/<T>.json - per-ticker OHLC + indicator series + signal stats
 
 Usage:
@@ -24,6 +25,7 @@ from config import DEFAULT_PARAMS, ENABLED_INDICATORS, SECTOR_LABELS, SECTOR_UNI
 from core import registry
 from core.data import download_universe
 from core.export import _clean, build_chart_payload
+from core.meta import build_meta
 from core.scoring import run_screener
 
 ROOT = Path(__file__).resolve().parent
@@ -125,6 +127,13 @@ def main():
     )
     size_mb = (DATA / 'summary.json').stat().st_size / 1e6
     print(f"data/summary.json = {size_mb:.2f} MB, periods = {', '.join(summary)}")
+
+    # 极简指标清单：前端将来据此生成控件；当前前端不读它，不影响线上显示。
+    meta = build_meta(indicators=indicators)
+    (DATA / 'meta.json').write_text(
+        json.dumps(meta, ensure_ascii=False, separators=(',', ':')), encoding='utf-8'
+    )
+    print(f"data/meta.json = {len(meta['indicators'])} indicators, schema {meta['schema']}")
     return 0
 
 
